@@ -1100,3 +1100,101 @@ HMG-API 모드는 root 서비스(`"services"`, 부팅 시 시작, 감시·재시
   - CD-ROM 단계 자체는 3.3~3.4초입니다(3회). AP는 2~5초 늦어지는데, 데몬이 CD 동글에서 도는 1초 간격 대기 루프가 더해지기 때문입니다.
   - 카플레이 시작은 블루투스 대기 때문에 부팅 후 45~50초입니다. 그래서 이 차이들은 실사용에 영향이 없습니다.
 - **남은 것:** A3000mini로 15~25분 주행해서 세션 길이(`Dur=`)와 샘플러(최근 60분)를 비교하는 일입니다. 디버그 logcat(5 MB)은 약 4분이면 차므로, 긴 주행의 끊김 여부는 동글을 뺄 때 찍히는 세션 길이로 봅니다.
+
+## 50. NEMESIS 1.17.3, HMG-API 1.1.0, 자체 드라이버 구성 (2026-12-11, ev6kr.usbap 0.1.0·모드 0.3.0, 차량 시험 전)
+
+- **바꾼 이유:**
+  - NEMESIS 1.17.x는 HMG-API 1.1.0 이상과 함께 써야 합니다.
+  - usbwifi.hotspot(HKG_5W_USB_Wlan)에는 라이선스가 없어 고칠 수도 묶어 배포할 수도 없습니다. 그래서 핫스팟을 우리 드라이버로 옮겼습니다.
+- **HMG-API 1.1.0 영향(모드):**
+  - 코드와 `mod.json`을 바꿀 필요가 없습니다. `v1.1.0` 태그로 컴파일되고, 서명·NEMESIS 포장도 1.1.0의 도구를 씁니다.
+  - 1.1.0에는 국내형 260902 맵이 들어 있습니다("probed"). 차에서 *Check the map on this car*를 통과해야 훅이 켜집니다(`state/map-check.json`).
+  - 부팅 보호 장치: 연속 6번(`hook/starts`), 또는 한 부팅 안에서 3번(`hook/boot`) 빨리 끝나면 훅이 꺼집니다. trylog 16판의 `EV6KR-HOOKS-RESET`은 둘 다 초기화합니다.
+  - 휴대폰망 차단(`HMGAPI_CELL`)은 모드 앱과 HMG-API 서비스만 대상입니다. 카플레이 모드는 휴대폰망을 쓰지 않습니다.
+  - 모드 0.3.0은 HMG-API의 `wireless-carplay-aa`를 `conflicts`로 두었습니다. 같은 순정 부분을 바꾸는 NEMESIS 패키지 8개(HMG-API의 것, JMK Wireless AutoPlay 계열)는 `nemesis_conflicts`로 두었습니다.
+- **핫스팟 `ev6kr.usbap`(NEMESIS 서비스, HMG-API 불필요):**
+  - 이전 HMG-API 모드 `usb-hotspot-kr`의 서비스를 NEMESIS 패키지(형식 1.2)로 옮겼습니다.
+  - 드라이버 둘을 함께 넣고, 부팅 때 동글보다 먼저 모두 올립니다. 동글은 `.ids`로 어느 드라이버 것인지 찾습니다.
+  - `8851bu`(fofajardo/rtl8851bu v1.19.10)는 이번에 처음 빌드했습니다. 88x2bu와 같은 수정에 더해 송신 경로의 station 찾기 NULL 가드를 넣었고, 동시 모드를 꺼 인터페이스를 하나로 했습니다. 인자는 `rtw_country_code=KR`과 NAPI/GRO 끄기이고, `/proc` 항목은 건드리지 않습니다(usbwifi.hotspot 빌드로 확인한 상태와 같게 A-MPDU는 드라이버 기본).
+  - `88x2bu`는 이전 빌드와 sha256까지 같습니다.
+  - 재부팅 보호: 드라이버를 올린 부팅이 3분 안에 끝나고 2분 안에 다음 부팅이 시작되는 일이 두 번 이어지면 드라이버를 끕니다. 패키지의 Launch로 다시 켭니다.
+  - hostapd 설정에 `country_code=KR`을 넣었습니다(채널 설정 실패 대비). 방화벽 규칙은 넣지 않고 로그에만 남깁니다(본 적 있는 순정 정책은 ACCEPT).
+- **설치:** USB 설치기(`usb/install/`)가 모두 처리합니다.
+  - 지우는 것: ev6kr.usbap.sync, usbwifi.hotspot, 이전 `usb-hotspot-kr`
+  - 설치하는 것: `ev6kr.usbap`, 모드 패키지
+  - 바꾸기 전에 멈추는 경우: NEMESIS 1.17 미만, HMG-API 없음, 다른 무선 카플레이 패키지가 있음. 이때는 아무것도 바꾸지 않습니다.
+  - 되돌리기: `ev6kr.usbap`을 지우고, Package Store의 usbwifi.hotspot과 ev6kr.usbap.sync 0.2.0을 설치합니다(0.2.0은 다시 빌드해도 릴리스와 같은 파일).
+- **차에서 볼 것(단계별):**
+  1. 핫스팟만: Launch 상태, `insmod.log`, `hostapd.log`, `boots`, dmesg의 `chplan:0x4B`(8851bu)
+  2. 카플레이 연결
+  3. 동글 뽑기와 30분 넘는 주행
+
+## 51. 8851bu가 AX900MINI를 시작하지 못함 (2026-12-12 차량, ev6kr.usbap 0.1.0 → 0.1.1)
+
+- **증상:**
+  - 설치와 맵 확인, 두 드라이버 적재는 정상이었습니다(srcversion 일치, 재부팅 없음, 보호 장치 꺼짐 없음).
+  - 동글(0bda:b831)은 USB에 잡혔습니다. 하지만 `8851bu`의 probe가 칩 시작 단계에서 실패해 인터페이스가 생기지 않았습니다. 다시 꽂아도 같았습니다.
+  - dmesg: `rtw_hal_mac_hal_fast_init : mac_status 1!` → `rtw_phl_preload from efuse failed` → `rtw_hw_init Failed!`
+- **알아낸 것(소스 기준):**
+  - `hal_fast_init`의 하위 단계는 전원 켜기, HCI, DMAC 준비, USB 준비, 펌웨어 내려받기입니다.
+  - 이 가운데 1을 돌려주는 곳은 펌웨어 내려받기의 USB 송신(`PLTFM_TX` → `RTW_HAL_STATUS_FAILURE` = 1)뿐입니다. 1은 오류 표의 `MACPFCB`가 아닙니다.
+  - 송신 버퍼 풀(URB 256, H2C 264)은 충분합니다. 그래서 `usb_submit_urb` 실패이거나, 앞선 전송의 완료 오류로 장치가 '제거됨' 표시된 경우일 가능성이 큽니다. 다만 차 로그로 확인하지는 못했습니다.
+  - 실패한 단계를 알려 주는 `[MAC] [ERR]...` 줄은 남지 않았습니다. 실패 직후 MAC 디버그 덤프(모든 디버그 포트)가 커널 로그 128 KB를 넘게 찍어 그 줄을 밀어냈습니다. trylog 16판의 dmesg 필터에도 `PHL`/`[MAC]`이 없었습니다.
+  - usbwifi.hotspot의 8851bu(같은 동글로 동작 확인)와 비교했습니다. 소스 버전(v1.19.10-78)과 컴파일러(GCC 4.7)는 같습니다.
+    - 그쪽 빌드: 디버그 로그 끔, MP 끔, NAPI 컴파일 안 함, 동시 모드 켬
+    - 우리 빌드: 디버그 로그 켬, MP 켬, NAPI는 컴파일하고 인자로 끔, 동시 모드 끔
+    - MP를 끄면 upstream 시험 코드가 컴파일되지 않습니다(`_get_hex_from_string`). MAC 디버그 패키지를 통째로 끄면 HAL이 컴파일되지 않습니다.
+- **0.1.1에서 바꾼 것(원인 확인용, 고친 것은 아님):**
+  - `8851bu`(srcversion 901D059425E98EFF115A3E6): 칩 시작(`hal_init`/`hal_fast_init`) 실패 때의 전체 MAC 덤프를 뺐습니다. 단계별 오류 줄과 짧은 펌웨어 내려받기 실패 덤프는 남깁니다.
+  - 서비스: 드라이버가 동글을 시작하지 못하면 그 시점의 드라이버 커널 로그(`PHL:`/`RTW:`/`[MAC]` 줄)를 `/data/local/ev6kr_usbap/driver-start.log`에 남깁니다. 다시 시도한 뒤의 로그는 `driver-retry.log`입니다. 이 파일들은 재부팅 뒤에도 남습니다.
+  - trylog 17판: dmesg 필터에 `phl`/`[mac]`을 더했습니다. 전체 커널 로그(`dmesg-all.txt`, 시리얼 줄 제외)와 위 두 파일도 가져옵니다.
+- **다음:** 0.1.1의 `driver-start.log`에서 실패한 단계(`[ERR]fwdl ...`, `[ERR]pwr_switch ...` 등)를 보고 고칠 곳을 정합니다.
+  - 그동안 A3000mini(`88x2bu`)로 나머지 구성(핫스팟, 카플레이)을 따로 확인할 수 있습니다.
+
+## 52. 원인: 모듈과 차량 커널의 구조체 모양이 달랐음 (2026-12-12 23:58 수집, ev6kr.usbap 0.1.1 → 0.1.2)
+
+- **0.1.1의 `driver-start.log`:** 동글은 부팅 9.7초에 잡혔습니다. 전원 켜기와 efuse·칩 정보 읽기(USB 제어 전송)는 정상이었습니다. 펌웨어 내려받기의 **첫 USB 송신**이 곧바로 실패했고, 세 번 다시 해도 같았습니다.
+  - `hal_pltfm_tx fail` → `__fwhdr_download: PLTFM_TX fail` → `fwdl_phase1 fail` → `Retry FWDL count 1..3`
+  - 커널 USB 쪽 메시지는 없었습니다. 그래서 전송이 장치까지 가기 전에, 모듈 안이나 `usb_submit_urb()` 입구에서 거부된 것입니다.
+- **원인:** 차량 커널 설정에는 `CONFIG_ARCH_DMA_ADDR_T_64BIT=y`(64비트 `dma_addr_t`)가 있습니다. kernel.org 트리에서 `olddefconfig`를 돌리면 이 심볼이 지워집니다(kernel.org에서는 LPAE만 켜는 숨은 심볼).
+  - 직접 재 보니 우리 빌드의 `struct urb`는 `complete`가 120, 크기가 124였습니다. 차량 설정대로면 132와 136입니다.
+  - 모듈 안의 `usb_fill_bulk_urb()`(인라인)는 완료 함수를 120에 씁니다. 차량 커널은 132를 읽어 NULL을 보고, `usb_submit_urb()`가 `-EINVAL`을 돌려줍니다.
+  - 레지스터 읽기·쓰기는 커널 함수(`usb_control_msg`)가 URB를 채우므로 영향이 없었습니다. 그래서 칩 정보까지는 읽혔습니다.
+  - 같은 방식으로 지워진 `CONFIG_PINCTRL`은 `struct device`의 `devt`를 4바이트 옮깁니다. 이전 빌드의 usbfs 차단 수정은 엉뚱한 필드의 비트를 바꾸고 있었습니다. `CONFIG_ZONE_DMA`도 지워졌습니다.
+  - 이전 88x2bu 자체 빌드도 같은 준비 방식이었습니다. 21절의 `Could not set channel for kernel driver`(펌웨어가 없으니 채널 설정 실패)도 이것으로 설명됩니다.
+  - usbwifi.hotspot의 드라이버는 차량 설정을 그대로 생성 헤더에 넣어 빌드했으므로 문제가 없었습니다(빌드 스크립트의 방식만 확인했고, 코드는 가져오지 않았습니다).
+- **고친 것(0.1.2):**
+  - `driver/carconfig.py`(새로 작성): 차량 설정에서 `=y`이고 kernel.org Kconfig에도 있는 심볼을 Kconfig 조각으로 만들어, `olddefconfig`가 지우지 않게 합니다. 차량의 `=y` 1,046개 중 889개가 유지되고, 남은 5개는 구조체와 관계없습니다(driver/README).
+  - 다시 빌드한 8851bu는 `complete`/`context`를 132/128에 씁니다(이전 120/116).
+  - 두 드라이버에 `MODULE_INFO(ev6kr_kernel, "car-config")`를 넣어 srcversion을 바꿨습니다. 8851bu `687CF491320186364C80B7A`, 88x2bu `09855404C6D07FDBA65C0F1`. 로그에서 새 빌드가 올라왔는지 구별할 수 있습니다.
+  - 0.1.1의 진단(전체 MAC 덤프 생략, `driver-start.log`)은 그대로 둡니다.
+- **차에서 볼 것:** 설치 뒤 재시작이 꼭 필요합니다. 이전 모듈이 커널에 남아 있으면 새 모듈을 올릴 수 없습니다.
+  - `insmod.log`/trylog 요약의 srcversion이 위 값인지
+  - 동글 시작(`rtwlan` 인터페이스), 핫스팟, 카플레이 연결
+  - 동글 뽑기: 이제 실제로 동작하는 드라이버로는 처음입니다
+
+## 53. 자체 드라이버로 첫 무선 카플레이, 시동 뒤 카플레이 지도 (2026-12-13, ev6kr.usbap 0.1.2·모드 0.3.0 → 0.3.1)
+
+- **수집:** 00:19(스틱을 일찍 빼서 요약만 남음)와 00:20. 0.1.2 설치 뒤 재시작(00:17:08 부팅), AX900MINI.
+- **드라이버와 핫스팟:**
+  - 새 빌드가 올라왔습니다(srcversion 8851bu `687CF491320186364C80B7A`, 88x2bu `09855404C6D07FDBA65C0F1`).
+  - 부팅 9.7초에 동글(`0bda:b831`)이 잡혔고, 펌웨어 내려받기와 칩 시작을 지나 10.4초에 `rtwlan0`이 생겼습니다. 52절의 `struct urb` 수정이 맞았습니다.
+  - 00:17:24 hostapd, 00:17:27 핫스팟(5 GHz 149번, 20 MHz, WPA2). 부팅 28.9초에 iPhone 접속과 4-way handshake, 00:17:42 DHCP(순정 dnsmasq, 67번 포트).
+  - 핫스팟 시작 때 `rtw_hal_mac_delete_key : mac status 57`과 `MDL_ID(77)_FAIL - MSG_EVT_ID=74`(PHL 일반 모듈의 보안 키 명령)가 여러 번 나옵니다. hostapd가 빈 키 자리를 지우는 것이고, 암호화와 통신은 정상이었습니다.
+- **카플레이:** 00:17:36 블루투스 iAP2, 00:17:44 무선 세션(부팅 36초). 00:18:26 ★ 키 지도, 00:18:28 통화 버튼으로 카플레이 전화, 00:18:32 카플레이 화면에서 ★ 키 지도, 00:18:35부터 음성 버튼 시리가 모두 모드 로그에 남았습니다.
+- **동글 뽑기:** 00:19:00(부팅 110초) 핫스팟과 카플레이가 떠 있을 때 뽑았습니다. 세션이 00:19:01에 끝났고, 헤드유닛은 재부팅 없이 계속 동작했습니다(로그 수집 때 같은 부팅, 215초 이상).
+  - `rtw_phl_wifi_role_free`에서 `role_stop failed` 경고(WARN 스택)가 나옵니다. 장치가 이미 없어 명령이 버려진 것입니다.
+  - `hal_bcn_deinit`에서 "Call rtw_vmfree in atomic"(spin_lock_bh 안에서 vfree)가 나옵니다. 드라이버가 스스로 찍는 경고입니다. 3.18의 `vfree()`는 `in_interrupt()`(softirq가 꺼진 상태 포함)이면 해제를 작업 큐로 미루므로 문제가 되지 않습니다.
+  - 9차 수집 때의 재부팅(이전 88x2bu 빌드)과 달리, 이번 8851bu 빌드로는 버텼습니다. 88x2bu(A3000mini)는 아직 확인하지 않았습니다.
+- **작은 것:** 0.1.1에서 0.1.2로 올릴 때 `another 8851bu driver is loaded (srcversion 901D…; usbwifi.hotspot's?)`가 나왔습니다. 이전 빌드(우리 0.1.1)가 커널에 남아 있다는 뜻이고, 재시작 뒤에는 사라졌습니다.
+- **모드 0.3.1: 시동 뒤 첫 무선 연결 때 카플레이 지도 (`auto_maps`, 기본 켬, 재시작 후 적용)**
+  - 순정 DiPO는 무선 카플레이가 연결돼도 화면을 바꾸지 않습니다(음악만 이어 재생, 11-15 로그의 `goHomeRequestMusicStart`).
+  - 0.3.1은 시동 뒤 첫 무선 세션이 시작되고 3초 뒤, ★ 키 "Apple CarPlay 지도"와 같은 경로(`openMaps`: 순정 ★ 바로가기에 `CarPlayMode=1`, 카플레이 화면이 앞에 있으면 `DipoActivity`에 직접)로 지도를 엽니다.
+  - **언제 켜지나:** DiPO가 헤드유닛과 함께 시작될 때(전원 뒤 5분 안), 그리고 세션이 ACC off(전원 상태 6·7·0xff, `audio_resume`과 같은 판단)에서 끝났을 때입니다. 주행 중 다시 연결될 때는 화면을 바꾸지 않습니다. DiPO만 다시 시작된 경우도 켜지지 않습니다.
+  - **기다리는 경우(최대 2분, 1초마다 확인):**
+    - 시동 직후 안내 화면을 아직 확인하지 않음: DiPO의 바로가기도 이때는 무시합니다(`hP()`: `ro.product.opt.stepofspec` ≥ 50, 이 차는 110; `ix()`: `sys.boot.confirm_screen`). 11-15 로그에서는 세션 시작 때 이미 확인된 상태였습니다.
+    - 후진 카메라(`com.hkmc.mode.ModeManager.isRearViewOn()`), 전방·주행 중 후방 카메라(`com.hkmc.pgs.PgsManager`): DiPO가 쓰는 것과 같은 프레임워크 API입니다.
+    - 화면 꺼짐(`ModeManager.isScreenOn()`): DiPO의 바로가기는 이때 화면만 켜고 지도로 가지 않습니다.
+  - 2분이 지나면 이번 시동에서는 열지 않습니다. 세션이 그 전에 끝나거나, 차가 꺼진 상태(ACC off)에서 연결된 세션이면 다음 연결 때 다시 시도합니다.
+  - 무선만입니다. 유선 카플레이는 순정 그대로입니다.
+  - 2026-12-13 사용자가 USB 설치기(ev6kr.usbap 0.1.2 유지, 모드 0.3.0 → 0.3.1)로 설치하고 동작을 확인했습니다. 수집한 로그는 없습니다. 로그 줄: `keys: first connection after the car was switched on: CarPlay maps`, 기다릴 때 `keys: CarPlay maps at the first connection waits: …`.

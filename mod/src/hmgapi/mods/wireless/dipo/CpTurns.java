@@ -389,11 +389,29 @@ final class CpTurns {
             default: unit = Cluster.UNIT_M; break;
         }
         int icon = icon(x.type, x.side, x.junction, x.exit, u.state);
+        // EV6 KR: no icon for it (Naver Map's type 0 with only an exit angle, or junction 1 on an
+        // ordinary crossing): the move its exit angle shows (CarTurns.byAngle). Before 0.2.10
+        // nothing went out for these, so the HUD stayed blank, or kept the last arrow, until the
+        // next maneuver.
+        int moveType = x.type, moveJunction = x.junction;
+        if (icon == 0) {
+            int t = CarTurns.byAngle(x.type, x.exit);
+            int i = t < 0 ? 0 : CarTurns.plainIcon(t, x.side);
+            if (i != 0) {
+                note("component " + id + ": maneuver type " + x.type + " (side " + x.side + ", junction " + x.junction + ", exit " + x.exit
+                        + ") goes out by its exit angle as type " + t + ", icon " + i);
+                icon = i;
+                moveType = t;
+                moveJunction = 0;
+            }
+        }
         // StartRoute has no direction: clear the previous app's HUD arrow.
         if (x.type == 11 && icon == 1) hudBlank();
         cluster.crossroadName(x.afterRoad);
         if (icon == 0) {
             note("component " + id + ": maneuver type " + x.type + " (side " + x.side + ", junction " + x.junction + ", exit " + x.exit + ") has no cluster icon");
+            // EV6 KR: the remaining distance and arrival time still go out
+            sendTrip(u);
             return;
         }
         note("to the cluster: icon " + icon + " for maneuver type " + x.type + ", component " + id + ", source '" + u.sourceName + "'");
@@ -401,7 +419,7 @@ final class CpTurns {
         if (standardTurns) {
             // the phone's distance to this maneuver in meters (item 10), when it has sent one
             int meters = u.nextStr == null || u.nextStr.length() == 0 ? -1 : u.distNext;
-            int[] s = CarTurns.standard(x.type, x.side, x.junction, x.exit, icon, meters);
+            int[] s = CarTurns.standard(moveType, x.side, moveJunction, x.exit, icon, meters);
             type = s[0];
             dir = s[1];
             bar = s[2];
@@ -545,6 +563,8 @@ final class CpTurns {
         if (type == 48) return 68;
         if (type == 49) return 71;
         if (type == 50) return 66;
+        // EV6 KR: Naver Map's type 0, by its exit angle (CarTurns.byAngle)
+        if (type == 0) return CarTurns.plainIcon(CarTurns.byAngle(0, exit), side);
         return 64;
     }
 

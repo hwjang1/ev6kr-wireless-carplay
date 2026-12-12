@@ -19,10 +19,12 @@ if [ -d "$O" ]; then
 fi
 mkdir -p "$O" || exit 1
 S=$O/summary.txt
-# usb-hotspot-kr (the standalone hotspot mod): its data folder and its runtime folder
-HS_MOD=/data/hmgapi/mods/usb-hotspot-kr
-HS_DATA=/data/hmgapi/run/usb-hotspot-kr/usbap
-HS_RUN=/data/local/tmp/ev6kr_usbap
+# ev6kr.usbap (the hotspot with our own drivers): its package, data, runtime and NEMESIS log folders
+AP_DIR=/data/nemesis/apps/ev6kr.usbap
+[ -d "$AP_DIR" ] || AP_DIR=/data/nemesis/packages/ev6kr.usbap
+AP_DATA=/data/local/ev6kr_usbap
+AP_RUN=/data/local/tmp/ev6kr_usbap
+AP_NLOG=/data/nemesis/logs/ev6kr.usbap
 UT=/data/local/tmp/usbwifi_hotspot
 SYSMOD=/sys/module
 : > "$S"
@@ -45,27 +47,26 @@ fi
 # the kernel logs and every logcat copy go through this)
 NOSERIAL='serialno|command line|SerialNumber'
 
-say "ev6kr-trylog 15"
+say "ev6kr-trylog 17"
 say "date $(date)"
 say "stick: $H"
 toast "EV6KR 로그 수집 중: '수집 완료' 메시지가 뜰 때까지 스틱을 빼지 마세요"
 
 # ---- 1: dongle settings for the next attempt
 # EV6KR-DEBUG-ON / EV6KR-DEBUG-OFF next to this script: turn the debug logcat and sampler on or
-# off (ev6kr.usbap.sync's, and usb-hotspot-kr's when that's installed), from the service's next
-# round (30 s). Off by default since ev6kr.usbap.sync 0.2.0 / usb-hotspot-kr 0.1.3, which read
-# <base>.debug; the 0.1.x versions had it on unless <base>.nodebug: both files are set, so
-# either version follows the stick.
+# off (ev6kr.usbap's when that's installed, else ev6kr.usbap.sync's), from the service's next
+# round. Off by default since ev6kr.usbap.sync 0.2.0, which reads <base>.debug; the 0.1.x
+# versions had it on unless <base>.nodebug: both files are set, so either version follows the stick.
 DEBUGF=/data/nemesis/ev6kr.usbap.sync.debug
-[ -d "$HS_DATA" ] && [ ! -d /data/nemesis/apps/ev6kr.usbap.sync ] && DEBUGF=$HS_DATA/usbap.debug
+[ -d "$AP_DIR" ] && DEBUGF=$AP_DATA/usbap.debug
 NODEBUG=${DEBUGF%.debug}.nodebug
 [ -f "$H/EV6KR-DEBUG-ON" ] && { : > "$DEBUGF"; rm -f "$NODEBUG"; }
 [ -f "$H/EV6KR-DEBUG-OFF" ] && { rm -f "$DEBUGF"; : > "$NODEBUG"; }
 # EV6KR-TUNE.txt next to this script: the dongle link settings (key=value lines, see
 # ev6kr.usbap.sync scripts/common.sh); EV6KR-TUNE-RESET: back to the package defaults
-# (ev6kr.usbap.sync's file, or usb-hotspot-kr's when that runs without it)
+# (ev6kr.usbap's file when that's installed, else ev6kr.usbap.sync's)
 TUNEF=/data/nemesis/ev6kr.usbap.sync.tune
-[ -d "$HS_DATA" ] && [ ! -d /data/nemesis/apps/ev6kr.usbap.sync ] && TUNEF=$HS_DATA/usbap.tune
+[ -d "$AP_DIR" ] && TUNEF=$AP_DATA/usbap.tune
 TXPG=${TUNEF%.tune}.txp-guard
 say "--- dongle settings the last attempt ran with ($TUNEF; package defaults where not set)"
 if [ -f "$TUNEF" ]; then
@@ -182,7 +183,7 @@ say ""
 # disk space (toolbox df: sizes only) and the log files the packages keep, with their sizes
 say "--- disk"
 { /system/bin/df /data /cache /system || df /data; } >> "$S" 2>&1
-ls -l /data/nemesis/ev6kr.usbap.sync.* /data/hmgapi/logs/hmgapi >> "$S" 2>&1
+ls -l /data/nemesis/ev6kr.usbap.sync.* "$AP_DATA" /data/hmgapi/logs/hmgapi >> "$S" 2>&1
 say ""
 say "--- NEMESIS packages"
 nemesis pkg-list >> "$S" 2>&1
@@ -220,7 +221,7 @@ done
 for f in "$UT"/*lease*; do [ -f "$f" ] && { say "== $f"; cat "$f" >> "$S"; }; done
 ps 2>/dev/null | grep -E 'hostapd|dnsmasq|mdnsd|dipo|iap2|logcat|usbwifi|app_process' >> "$S"
 say "--- dongle driver (loaded version and build; usbwifi.hotspot loads modules/88x2bu_<platform>.ko before 88x2bu.ko)"
-say "88x2bu $(cat /sys/module/88x2bu/version 2>/dev/null) srcversion $(cat /sys/module/88x2bu/srcversion 2>/dev/null) / 8851bu $(cat /sys/module/8851bu/version 2>/dev/null)"
+say "88x2bu $(cat /sys/module/88x2bu/version 2>/dev/null) srcversion $(cat /sys/module/88x2bu/srcversion 2>/dev/null) / 8851bu $(cat /sys/module/8851bu/version 2>/dev/null) srcversion $(cat /sys/module/8851bu/srcversion 2>/dev/null)"
 for k in rtw_rf_path rtw_tx_nss rtw_rx_nss rtw_country_code; do
     [ -f "$SYSMOD/88x2bu/parameters/$k" ] && say "88x2bu $k=$(cat "$SYSMOD/88x2bu/parameters/$k" 2>/dev/null)"
 done
@@ -252,32 +253,44 @@ ip neigh show >> "$S" 2>&1
 ip -6 neigh show >> "$S" 2>&1
 say "--- routes"
 ip route show >> "$S" 2>&1
-if [ -d "$HS_MOD" ]; then
-    say "usb-hotspot-kr modules:"
-    ls -l "$HS_MOD/modules" >> "$S" 2>&1
-    cat "$HS_MOD/modules"/*.srcversion >> "$S" 2>/dev/null
-    grep -v '^$' "$HS_RUN/insmod.log" >> "$S" 2>/dev/null
-    say "usb-hotspot-kr interface: $(cat "$HS_RUN/iface" 2>/dev/null)"
+# ev6kr.usbap: its drivers (and the srcversion of each), what loading them said, its state line, the
+# guard's boots (boot ids and times only) and whether the guard has the drivers off
+if [ -d "$AP_DIR" ]; then
+    say "--- ev6kr.usbap"
+    say "$(grep '^package-version=' "$AP_DIR/NEMESIS.data" 2>/dev/null)"
+    ls -l "$AP_DIR/modules" >> "$S" 2>&1
+    for f in "$AP_DIR"/modules/*.srcversion "$AP_DIR"/modules/*.args "$AP_DIR"/modules/*.usb; do
+        [ -f "$f" ] && say "${f##*/}: $(cat "$f" 2>/dev/null)"
+    done
+    grep -v '^$' "$AP_RUN/insmod.log" >> "$S" 2>/dev/null
+    say "insmod.failed: $(cat "$AP_RUN/insmod.failed" 2>/dev/null)"
+    say "interface: $(cat "$AP_RUN/iface" 2>/dev/null)"
+    say "state: $(cat "$AP_DATA/state" 2>/dev/null)"
+    say "drivers.off: $([ -f "$AP_DATA/drivers.off" ] && cat "$AP_DATA/drivers.off" 2>/dev/null || echo no)"
+    say "boots (boot id, boot time, uptime at load, last seen, ok):"
+    cat "$AP_DATA/boots" >> "$S" 2>/dev/null
 fi
+[ -d /data/hmgapi/mods/usb-hotspot-kr ] && say "NOTE: the old HMG-API mod usb-hotspot-kr is still installed"
 # the hotspot's hostapd: its version (decides WMM/802.11n defaults) and settings, passphrase hidden
 say "--- hostapd"
 say "$(/system/bin/hostapd -v 2>&1 | grep -i hostapd)"
-for f in "$UT/hostapd.conf" "$HS_RUN/hostapd.conf"; do
+for f in "$UT/hostapd.conf" "$AP_RUN/hostapd.conf"; do
     [ -f "$f" ] || continue
     say "== $f"
     while read -r _l; do case "$_l" in wpa_passphrase=*|wpa_psk=*) say "${_l%%=*}=(hidden)" ;; *) say "$_l" ;; esac; done < "$f"
 done
-[ -f "$HS_RUN/dhcp/dnsmasq.leases" ] && { say "== $HS_RUN/dhcp/dnsmasq.leases"; cat "$HS_RUN/dhcp/dnsmasq.leases" >> "$S"; }
+[ -f "$AP_RUN/dhcp/dnsmasq.leases" ] && { say "== $AP_RUN/dhcp/dnsmasq.leases"; cat "$AP_RUN/dhcp/dnsmasq.leases" >> "$S"; }
 say ""
 say "--- HMG-API"
 say "$(hmgapid ping 2>&1)"
-# its boot guard: 3 zygote starts in a row that didn't last 2 minutes (quick reboots) turn the hooks
-# off until hook/starts goes back to 0. EV6KR-HOOKS-RESET next to this script resets it (the reset
-# HMG-API's troubleshooting page gives), for the next boot.
-say "hooks: enable $([ -e /data/hmgapi/hook/enable ] && echo yes || echo no), disable file $([ -e /data/hmgapi/hook/disable ] && echo yes || echo no), starts $(cat /data/hmgapi/hook/starts 2>/dev/null)"
+# its boot guard: zygote starts that didn't last 2 minutes turn the hooks off: 6 in a row
+# (hook/starts; 3 on HMG-API 1.0.x), or 3 within one kernel boot (hook/boot "<boot id> <count>",
+# HMG-API 1.1.0). EV6KR-HOOKS-RESET next to this script resets both (the reset HMG-API's
+# troubleshooting page gives), for the next boot.
+say "hooks: enable $([ -e /data/hmgapi/hook/enable ] && echo yes || echo no), disable file $([ -e /data/hmgapi/hook/disable ] && echo yes || echo no), starts $(cat /data/hmgapi/hook/starts 2>/dev/null), this boot's count $(cat /data/hmgapi/hook/boot 2>/dev/null)"
 dmesg 2>/dev/null | grep 'hmgapi-hook' | grep -v -i -E "$NOSERIAL" >> "$S"
 if [ -f "$H/EV6KR-HOOKS-RESET" ]; then
-    echo 0 > /data/hmgapi/hook/starts && say "hooks: boot guard reset (starts 0): hooks on from the next boot"
+    echo 0 > /data/hmgapi/hook/starts && rm -f /data/hmgapi/hook/boot && say "hooks: boot guard reset (starts 0, hook/boot removed): hooks on from the next boot"
 fi
 hmgapid engine map >> "$S" 2>&1
 hmgapid engine status >> "$S" 2>&1
@@ -301,8 +314,11 @@ grab "$UT/dnsmasq.log" usbwifi-dnsmasq.log
 grab "$UT/ui.log" usbwifi-ui.log
 grab /data/hmgapi/logs/hmgapi/log.log hmgapi-log.txt
 grab /data/hmgapi/logs/hmgapi/log.log.1 hmgapi-log.1.txt
-dmesg 2>/dev/null | grep -i -E 'rtw|88x2bu|8851bu|usb|hub|over-current|overcurrent|ehci|vbus|hmgapi-hook|panic|oops|unable to handle|internal error|bug:|hung|blocked for' \
+# the 8851bu driver's chip steps print as "PHL: [MAC] [ERR]...": phl and [mac] keep them
+dmesg 2>/dev/null | grep -i -E 'rtw|phl|\[mac\]|88x2bu|8851bu|usb|hub|over-current|overcurrent|ehci|vbus|hmgapi-hook|panic|oops|unable to handle|internal error|bug:|hung|blocked for' \
     | grep -v -i -E "$NOSERIAL" > "$O/dmesg-usb.txt"
+# and the whole kernel log as it is now (the same serial lines out), for what the filter misses
+dmesg 2>/dev/null | grep -v -i -E "$NOSERIAL" > "$O/dmesg-all.txt"
 # the car's hook maps (names only): which points the unit found and which it missed
 for f in /data/hmgapi/maps/*/*/*/*/car.json; do
     [ -f "$f" ] || continue
@@ -310,6 +326,8 @@ for f in /data/hmgapi/maps/*/*/*/*/car.json; do
     mkdir -p "$O/maps/$_m" && cp "${f%/car.json}"/*.json "$O/maps/$_m/" 2>/dev/null
 done
 [ -f /data/hmgapi/state/map-check.json ] && cat /data/hmgapi/state/map-check.json > "$O/maps/map-check.json" 2>/dev/null
+# what HMG-API 1.1.0 mapped on this unit itself (class and method names of the car's own apps)
+[ -f /data/hmgapi/state/local-map.json ] && cat /data/hmgapi/state/local-map.json > "$O/maps/local-map.json" 2>/dev/null
 # routing and firewall as the hotspot sees them (read only), the network counters now
 {
     echo "--- softnet_stat (per CPU: processed dropped squeezed ...)"; cat /proc/net/softnet_stat
@@ -354,19 +372,23 @@ for n in "" .1 .2 .3 .4 .5 .6 .7 .8 .9 .10; do
     [ -f "$D$n" ] && grep -v -i -E "$NOSERIAL" "$D$n" > "$O/debug-${D##*/}$n" 2>/dev/null
 done
 stage 4a
-# usb-hotspot-kr (only while it's installed): its log, the service output HMG-API keeps, hostapd's
+# ev6kr.usbap (only while it's installed): its log, the service output NEMESIS keeps, hostapd's
 # and dnsmasq's, its sampler, its debug logcat
-if [ -d "$HS_MOD" ]; then
+if [ -d "$AP_DIR" ]; then
     mkdir -p "$O/usbap"
-    grab "$HS_DATA/usbap.log" usbap/usbap.log
-    grab "$HS_DATA/usbap.log.old" usbap/usbap.old.log
-    grab /data/hmgapi/logs/usb-hotspot-kr/usbap.log usbap/service-output.log
-    grab "$HS_RUN/hostapd.log" usbap/hostapd.log
-    grab "$HS_RUN/dhcp/dnsmasq.log" usbap/dnsmasq.log
-    grab "$HS_RUN/insmod.log" usbap/insmod.log
-    grab "$HS_DATA/usbap.netsample.txt.1" usbap/netsample.1.txt
-    grab "$HS_DATA/usbap.netsample.txt" usbap/netsample.txt
-    for f in "$HS_DATA"/usbap.logcat.txt*; do [ -f "$f" ] && grep -v -i -E "$NOSERIAL" "$f" > "$O/usbap/debug-${f##*/}" 2>/dev/null; done
+    grab "$AP_DATA/usbap.log" usbap/usbap.log
+    grab "$AP_DATA/usbap.log.old" usbap/usbap.old.log
+    grab "$AP_NLOG/usbap.log" usbap/service-output.log
+    grab "$AP_NLOG/usbap.log.1" usbap/service-output.1.log
+    grab "$AP_RUN/hostapd.log" usbap/hostapd.log
+    grab "$AP_RUN/dhcp/dnsmasq.log" usbap/dnsmasq.log
+    grab "$AP_RUN/insmod.log" usbap/insmod.log
+    # the drivers' kernel log lines from when the driver didn't start the dongle (0.1.1)
+    grep -v -i -E "$NOSERIAL" "$AP_DATA/driver-start.log" > "$O/usbap/driver-start.log" 2>/dev/null || rm -f "$O/usbap/driver-start.log"
+    grep -v -i -E "$NOSERIAL" "$AP_DATA/driver-retry.log" > "$O/usbap/driver-retry.log" 2>/dev/null || rm -f "$O/usbap/driver-retry.log"
+    grab "$AP_DATA/usbap.netsample.txt.1" usbap/netsample.1.txt
+    grab "$AP_DATA/usbap.netsample.txt" usbap/netsample.txt
+    for f in "$AP_DATA"/usbap.logcat.txt*; do [ -f "$f" ] && grep -v -i -E "$NOSERIAL" "$f" > "$O/usbap/debug-${f##*/}" 2>/dev/null; done
 fi
 # the kernel's build config (model-wide, no per-car data): driver/build.sh builds the dongle driver for it
 [ -f /proc/config.gz ] && cat /proc/config.gz > "$O/kernel-config.gz" 2>/dev/null

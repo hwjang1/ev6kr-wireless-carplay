@@ -270,6 +270,7 @@ final class Bridge {
     static void onCpSessionStarted(int transport) {
         sCpWireless = transport == 1 && !sUsb;
         log("CarPlay session started transport=" + transport + " wireless=" + sCpWireless);
+        CarKeys.onSessionStarted(sCpWireless);
     }
 
     /** iAP2 bytes from the phone over the CarPlay channel: to the iAP2 server (buffered until its session is up) */
@@ -310,6 +311,7 @@ final class Bridge {
             }
             if (client) sendDetach();
             if (client || wireless) resume(true);
+            CarKeys.onSessionEnded();
         } catch (Throwable t) {
             error("onCpSessionFinalized", t);
         }
@@ -550,8 +552,8 @@ final class Bridge {
     }
 
     /**
-     * Where a USB Wi-Fi hotspot keeps its hostapd pid: the usb-hotspot-kr mod's (standalone) and
-     * the usbwifi.hotspot package's. Both drivers name interfaces rtwlan0, rtwlan1, ...
+     * Where a USB Wi-Fi hotspot keeps its hostapd pid: the ev6kr.usbap package's (our own drivers;
+     * the older usb-hotspot-kr mod used the same folder) and the usbwifi.hotspot package's. Both drivers name interfaces rtwlan0, rtwlan1, ...
      */
     static final String[] USB_HOSTAPD_PIDS = {
         "/data/local/tmp/ev6kr_usbap/hostapd.pid",
@@ -692,8 +694,8 @@ final class Bridge {
 
     /**
      * The hotspot wireless CarPlay joins. EV6 KR: the head unit has no Wi-Fi chip, so the
-     * hotspot is on a USB Wi-Fi dongle, on the stock CarPlay SSID/password: the usb-hotspot-kr
-     * mod's, or usbwifi.hotspot's (which ev6kr.usbap.sync keeps on them); the stock hotspot is
+     * hotspot is on a USB Wi-Fi dongle, on the stock CarPlay SSID/password: the ev6kr.usbap
+     * package's, or usbwifi.hotspot's (which ev6kr.usbap.sync keeps on them); the stock hotspot is
      * only started on a unit with its own chip (wlan0), as on the US/Canadian cars.
      */
     static void ensureHotspot(Context c) {
@@ -703,7 +705,7 @@ final class Bridge {
             return;
         }
         if (!new File("/sys/class/net/wlan0").exists()) {
-            log("no USB Wi-Fi hotspot running and no stock Wi-Fi chip: wireless CarPlay can't join (the dongle in, and usb-hotspot-kr on, or usbwifi.hotspot in AP mode?)");
+            log("no USB Wi-Fi hotspot running and no stock Wi-Fi chip: wireless CarPlay can't join (the dongle in, and ev6kr.usbap installed, or usbwifi.hotspot in AP mode?)");
             return;
         }
         ensureStockHotspot(c);

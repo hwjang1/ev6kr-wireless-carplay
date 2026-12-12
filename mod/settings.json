@@ -93,6 +93,14 @@
       "apply": "restart",
       "title": "CarPlay music comes back after the car is switched off and on",
       "description": "At switch-off DiPO borrows the audio and then remembers that CarPlay wasn't the last audio, so the music didn't come back at the next connection. That one change isn't remembered any more; switching to another source with the car on still is."
+    },
+    {
+      "key": "auto_maps",
+      "type": "toggle",
+      "default": true,
+      "apply": "restart",
+      "title": "CarPlay opens on its map when it connects after the car is switched on",
+      "description": "The first wireless CarPlay connection after the car is switched on goes to CarPlay's map screen, as the star key's \"Apple CarPlay 지도\" does (the iPhone picks the navigation app). It waits while the start-up notice, a camera view or a screen-off is on, up to 2 minutes. Reconnects during the drive leave the screen as it is."
     }
   ]
 }

@@ -1,27 +1,40 @@
 #!/bin/sh
-# Build the USB Wi-Fi dongle driver for the head unit: Realtek RTL8812BU/RTL8822BU, from
-# morrownr/88x2bu-20210702 (v5.13.1) with patch-88x2bu.py, for the car's kernel (3.18.24-tcc).
+# Build the USB Wi-Fi dongle drivers for the head unit, for the car's kernel (3.18.24-tcc):
+#   88x2bu  Realtek RTL8812BU/RTL8822BU, morrownr/88x2bu-20210702 (v5.13.1) + patch-88x2bu.py
+#   8851bu  Realtek RTL8851BU/RTL8831BU, fofajardo/rtl8851bu (v1.19.10) + patch-8851bu.py
 #
-#   driver/build.sh <kernel config> [platform]
+#   driver/build.sh <kernel config> [platform] [88x2bu|8851bu|all]
 #
 #   <kernel config>  the car's own: /proc/config.gz from the head unit (the trylog stick saves it
 #                    as EV6KR-TRYLOG/kernel-config.gz; gunzip it, or give the .gz)
 #   [platform]       ro.board.platform: tcc803x (EV6, default) or tcc897x
+#   [driver]         which driver to build (default: all)
 #
-# Output: build/driver/88x2bu_<platform>.ko, .ids (USB vendor:product pairs it takes),
-# .srcversion and .info (vermagic, sha256). tools/build.sh hotspot puts them in the mod.
-# Needs Docker (runs linux/amd64). The toolchain (AOSP arm-eabi-4.7), kernel.org 3.18.24 and the
-# driver source are fetched once into the volume KBUILD_VOLUME (default ev6kr-kbuild).
+# The kernel is prepared with the car's own =y symbols kept (driver/carconfig.py; without them the
+# modules' struct urb didn't match the car kernel's).
+# Output: build/driver/<driver>_<platform>.ko, .ids (USB vendor:product pairs it takes),
+# .srcversion, .info (vermagic, sha256) and .rev (the driver commit). tools/build.sh usbap puts
+# them in ev6kr.usbap's modules/, with driver/modules.txt's parameters. Needs Docker (runs linux/amd64). The toolchain (AOSP arm-eabi-4.7),
+# kernel.org 3.18.24 and the driver sources are fetched once into the volume KBUILD_VOLUME
+# (default ev6kr-kbuild).
 #   KBUILD_SEED_VOLUME   an existing volume holding arm-eabi-4.7/ and src/linux-3.18.24/
 #                        (copied once instead of downloading)
-#   REV                  driver commit (default: the one the patch was written for)
+#   REV                  driver commit, when building one driver (default: the one its patch was
+#                        written for)
 set -e
 cd "$(dirname "$0")/.."
 ROOT=$PWD
 CONF=$1
 PLATFORM=${2:-tcc803x}
-[ -n "$CONF" ] && [ -f "$CONF" ] || { sed -n '2,20p' "$0"; exit 1; }
+WHICH=${3:-all}
+[ -n "$CONF" ] && [ -f "$CONF" ] || { sed -n '2,21p' "$0"; exit 1; }
 case "$PLATFORM" in tcc803x|tcc897x) ;; *) echo "platform: tcc803x or tcc897x"; exit 1 ;; esac
+case "$WHICH" in
+    88x2bu|8851bu) DRIVERS=$WHICH ;;
+    all) DRIVERS="88x2bu 8851bu" ;;
+    *) echo "driver: 88x2bu, 8851bu or all"; exit 1 ;;
+esac
+[ -z "$REV" ] || [ "$WHICH" != all ] || { echo "REV: name the driver too"; exit 1; }
 IMAGE=${KBUILD_IMAGE:-ev6kr-kbuild:20.04}
 VOLUME=${KBUILD_VOLUME:-ev6kr-kbuild}
 OUT=$ROOT/build/driver
@@ -41,9 +54,11 @@ if [ -n "$KBUILD_SEED_VOLUME" ]; then
         true'
 fi
 docker run --rm --platform linux/amd64 -v "$VOLUME:/kb" -v "$ROOT/driver:/drv:ro" -v "$OUT:/out" \
-    -v "$T/kconfig:/kconfig:ro" -e PLATFORM="$PLATFORM" ${REV:+-e REV="$REV"} "$IMAGE" sh /drv/inside.sh
+    -v "$T/kconfig:/kconfig:ro" -e PLATFORM="$PLATFORM" -e DRIVERS="$DRIVERS" ${REV:+-e REV="$REV"} \
+    "$IMAGE" sh /drv/inside.sh
 
-KO=$OUT/88x2bu_$PLATFORM.ko
+for d in $DRIVERS; do
+KO=$OUT/${d}_$PLATFORM.ko
 python3 -I - "$KO" <<'PY'
 import hashlib, re, struct, sys
 ko = sys.argv[1]
@@ -85,3 +100,4 @@ if not info.get('vermagic', '').startswith('3.18.24-tcc SMP preempt mod_unload A
     sys.exit('unexpected vermagic: %s' % info.get('vermagic'))
 PY
 echo "$KO"
+done

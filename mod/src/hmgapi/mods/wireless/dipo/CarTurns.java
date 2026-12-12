@@ -75,6 +75,57 @@ final class CarTurns {
         }
     }
 
+    /**
+     * EV6 KR: a maneuver CpTurns.icon has no icon for, as the plain move its exit angle shows
+     * (an iAP2 ManeuverType: 3 straight, 49/50 slight, 1/2 turn, 47/48 sharp, 4 U-turn);
+     * -1 when there is none. Naver Map sends some turns as type 0 ("no turn") with only an
+     * exit angle, and sometimes junction 1 on an ordinary crossing, which the US mapping has
+     * no icon for, so nothing at all went to the cluster and HUD until the next maneuver.
+     * Type 0 goes by its angle alone (straight when there is none). The turn types keep their
+     * own side: their angle only picks slight, plain or sharp, and with no angle, or one that
+     * points the other way, they stay as they are. Straight stays straight.
+     */
+    static int byAngle(int type, int exit) {
+        if (type == 3) return 3;
+        boolean left = type == 1 || type == 47 || type == 49;
+        boolean right = type == 2 || type == 48 || type == 50;
+        if (type != 0 && !left && !right) return -1;
+        int a = ((exit % 360) + 360) % 360;
+        if (a > 180) a -= 360;   // -179 ... 180, right positive
+        if (left || right) {
+            if (a == 0 || (a > 0) != right) return type;
+            int m = Math.abs(a);
+            if (m <= 22) return type;
+            if (m <= 67) return right ? 50 : 49;
+            if (m <= 112) return right ? 2 : 1;
+            return right ? 48 : 47;
+        }
+        int m = Math.abs(a);
+        if (m <= 22) return 3;
+        if (m >= 158) return 4;
+        if (m <= 67) return a > 0 ? 50 : 49;
+        if (m <= 112) return a > 0 ? 2 : 1;
+        return a > 0 ? 48 : 47;
+    }
+
+    /**
+     * the projection icon for one of byAngle's moves, as CpTurns.icon gives them with no
+     * angle (65 straight, 66-68 right, 69-71 left, 72/73 U-turn); 0 for any other type
+     */
+    static int plainIcon(int type, int side) {
+        switch (type) {
+            case 3: return 65;
+            case 50: return 66;
+            case 2: return 67;
+            case 48: return 68;
+            case 47: return 69;
+            case 1: return 70;
+            case 49: return 71;
+            case 4: return side == 1 ? 73 : 72;
+            default: return 0;
+        }
+    }
+
     /** the distance bar: (100 - progress) / 10 over the window, 1 at least, sent x10 (90 ... 10) */
     static int bar(int meters) {
         return Math.max(1, Math.min(9, meters * 10 / GUIDE_WINDOW)) * 10;

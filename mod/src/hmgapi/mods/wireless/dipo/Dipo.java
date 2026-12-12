@@ -89,9 +89,10 @@ public final class Dipo {
         bridge = m.settingBoolean("bridge", true);
         nowPlaying = m.settingBoolean("now_playing", true);
         callState = bridge && m.settingBoolean("call_state", true);
-        // the call and voice buttons, and CarPlay music after a restart (CarKeys)
+        // the call and voice buttons, CarPlay music after a restart, CarPlay maps at the first connection (CarKeys)
         CarKeys.start(a.classLoader, a.context, callState && m.settingBoolean("call_key_phone", true),
-                bridge && m.settingBoolean("siri_key", true), m.settingBoolean("audio_resume", true));
+                bridge && m.settingBoolean("siri_key", true), m.settingBoolean("audio_resume", true),
+                bridge && m.settingBoolean("auto_maps", true));
         // the CarPlay libraries, patched in memory once DiPO loads them (files stay stock)
         if (bridge) m.nativePatch(a, "libCarPlayCore.so");   // AirPlay sessions over Wi-Fi
         // EV6 KR: SocketGetInterfaceInfo counts the USB Wi-Fi interface (rtwlanN) as Wi-Fi
