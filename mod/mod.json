@@ -1,14 +1,27 @@
 {
   "id": "wireless-carplay-kr",
   "name": "Wireless CarPlay (EV6 KR, USB Wi-Fi)",
-  "version": "0.2.9",
+  "version": "0.3.1",
   "hmgapi": ">=1.0.0",
+  "conflicts": [
+    "wireless-carplay-aa"
+  ],
+  "nemesis_conflicts": [
+    "hmgapi.wireless-carplay-aa",
+    "wireless.projection",
+    "projection.tbt",
+    "enhanced.projection",
+    "projection.carplay-aa",
+    "projection.turn-by-turn",
+    "projection.carplay-ultra",
+    "carplay.session"
+  ],
   "authors": [
     "VysseCodes",
     "hwjang"
   ],
   "license": "AGPL-3.0",
-  "description": "Wireless CarPlay on a Korean EV6 without a Wi-Fi chip, over a USB Wi-Fi hotspot (the usb-hotspot-kr mod, or usbwifi.hotspot), with turn-by-turn on the cluster and HUD. Based on HMG-API's wireless-carplay-aa 2.1.0.",
+  "description": "Wireless CarPlay on a Korean EV6 without a Wi-Fi chip, over a USB Wi-Fi hotspot (this repository's NEMESIS package ev6kr.usbap, or usbwifi.hotspot), with turn-by-turn on the cluster and HUD. Based on HMG-API's wireless-carplay-aa 2.1.0.",
   "system": {
     "product": [
       "CVEV.KOR."

@@ -1,7 +1,8 @@
 # NOTICE
 
 This folder is a derivative of **HMG-API** (Open-HMG/HMG-API, AGPL-3.0), source at commit
-`f80751b31795d3e813452867d2c7dad85ee0d061` (HMG-API 1.0.2).
+`f80751b31795d3e813452867d2c7dad85ee0d061` (HMG-API 1.0.2). Since mod 0.3.0 it is built against
+HMG-API 1.1.0 (commit `03e6f251f9abb61b140ee46b4a29876ebd1de541`), with no change to the files below from that.
 
 | Path | Origin |
 |---|---|
@@ -13,8 +14,8 @@ This folder is a derivative of **HMG-API** (Open-HMG/HMG-API, AGPL-3.0), source 
 | `mod/recipes/carplay-coreutils-usbwifi.recipe`, `carplay-core-screen-timeout.recipe` | New, made with HMG-API `tools/mkrecipe.py` (hashes of the stock bytes and our own new bytes only) |
 | `maps/kia/ev6/kor/260902/` | Generated with HMG-API `tools/map-car.py` from the car's stock files (hook names and stock md5s only, no app code) |
 | `apsync/`, `usb/`, `tests/`, `tools/build.sh` | New. `tools/build.sh` follows HMG-API's `build.sh` and `tools/mkmodpkg.sh`, and runs HMG-API's `tools/mknemesismod.sh` |
-| `hotspot/`, `shared/`, `tests/hotspot-test.sh` | New (AGPL-3.0). `shared/rtwlan.sh` is `apsync/scripts/common.sh`'s dongle side, moved |
-| `driver/` | New, **GPL-2.0**: build scripts and `patch-88x2bu.py` for the Realtek RTL8812BU/RTL8822BU driver from morrownr/88x2bu-20210702 (GPL-2.0). The `modules/` of the usb-hotspot-kr package carry the built driver with `SOURCE.txt` and the patch. Nothing from HKG_5W_USB_Wlan (usbwifi.hotspot) is used |
+| `hotspot/`, `shared/`, `tests/hotspot-test.sh`, `tests/install-test.sh` | New (AGPL-3.0): the NEMESIS package `ev6kr.usbap` and the USB installer. `shared/rtwlan.sh` is `apsync/scripts/common.sh`'s dongle side, moved |
+| `driver/` | New, **GPL-2.0**: build scripts, `patch-88x2bu.py` for the Realtek RTL8812BU/RTL8822BU driver from morrownr/88x2bu-20210702 and `patch-8851bu.py` for the Realtek RTL8851BU/RTL8831BU driver from fofajardo/rtl8851bu (both GPL-2.0). The `modules/` of the `ev6kr.usbap` package carry the built drivers with `SOURCE.txt` and the patches. Nothing from HKG_5W_USB_Wlan (usbwifi.hotspot) is used |
 | `LICENSE` | HMG-API's (AGPL-3.0) |
 
 No manufacturer (Hyundai/Kia/Mobis/Telechips) apps or libraries are included.

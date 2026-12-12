@@ -1,0 +1,10 @@
+# The drivers ev6kr.usbap loads (tools/build.sh usbap: modules/<driver>_<platform>.args and .usb).
+# Each line: <driver> <the USB driver name it registers (/sys/bus/usb/drivers/<name>, and its
+# /proc/net/<name>)> <module parameters>
+# The interface is named rtwlan<n> (shared/rtwlan.sh finds it by that name); NAPI and GRO off (the
+# service deepens the receive backlog instead). 88x2bu: power saving off (the dongle stays awake
+# while the iPhone is idle on it). 8851bu has no power saving parameters (built without IPS/LPS);
+# its country is set (KR: 5 GHz 149-165 without passive scan flags; with no country it falls back
+# to world-wide, which marks those channels passive and refuses an AP there).
+8851bu rtl8851bu rtw_en_napi=0 rtw_en_gro=0 ifname=rtwlan%d rtw_country_code=KR
+88x2bu rtl88x2bu rtw_power_mgnt=0 rtw_ips_mode=0 rtw_enusbss=0 rtw_en_napi=0 rtw_en_gro=0 ifname=rtwlan%d if2name=rtwlan%d

@@ -13,7 +13,7 @@ HMGAPI_MODS=${EV6KR_HMGAPI_MODS:-/data/hmgapi/mods}
 : > "$R"
 say() { echo "$1" >> "$R"; }
 
-say "ev6kr driver-reset 1"
+say "ev6kr driver-reset 2"
 say "date: $(date)"
 PLAT=$(getprop ro.board.platform)
 say "platform: $PLAT"
@@ -32,7 +32,8 @@ else
     say "usbwifi.hotspot modules now:"
     ls -l "$APP/modules" >> "$R" 2>&1
 fi
-[ -d "$HMGAPI_MODS/usb-hotspot-kr" ] && say "NOTE: the usb-hotspot-kr mod is still installed: remove it (it stays off while usbwifi.hotspot is installed, but its driver may be the loaded one until a reboot)"
+[ -d "$HMGAPI_MODS/usb-hotspot-kr" ] && say "NOTE: the old usb-hotspot-kr mod is still installed: remove it (it stays off while usbwifi.hotspot is installed, but its driver may be the loaded one until a reboot)"
+[ -d "$NEMESIS_DIR/apps/ev6kr.usbap" ] && say "NOTE: ev6kr.usbap is installed: it loads its own drivers and stays off while usbwifi.hotspot is installed; this stick only changes usbwifi.hotspot"
 say ""
 say "loaded now: 88x2bu $(cat "$SYSMODULE/88x2bu/version" 2>/dev/null) srcversion $(cat "$SYSMODULE/88x2bu/srcversion" 2>/dev/null)"
 say "  (v5.8.7.1_35809... is usbwifi.hotspot's own; v5.13.1-20-... is a test build: reboot to change)"

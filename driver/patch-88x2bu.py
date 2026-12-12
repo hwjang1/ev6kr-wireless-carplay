@@ -104,4 +104,12 @@ patch("os_dep/linux/os_intfs.c",
       "\tpadapter->fix_rx_ampdu_accept = 0; /* ev6kr: RX A-MPDU refused, see patch-88x2bu.py 5. */\n",
       count=2)
 
+# Built against a kernel prepared with the car's own config symbols (driver/carconfig.py): before,
+# the module's struct urb (and struct device) didn't match the car kernel's and no bulk transfer
+# went out. The module says so, and the line makes the srcversion differ from those builds'.
+patch("os_dep/linux/os_intfs.c",
+      "MODULE_LICENSE(\"GPL\");\n",
+      "MODULE_LICENSE(\"GPL\");\n"
+      "MODULE_INFO(ev6kr_kernel, \"car-config\"); /* ev6kr: see driver/carconfig.py */\n")
+
 print("ev6kr Gen5W changes applied")

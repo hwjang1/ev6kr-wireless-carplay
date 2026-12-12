@@ -1,28 +1,46 @@
 #!/bin/sh
 # Build the EV6 KR wireless CarPlay packages into dist/:
-#   ev6kr.usbap.sync-<v>-nemesis.zip           USB stick: the hotspot sync NEMESIS package
-#   ev6kr.usbap.sync-<v>-nemesis-package.zip   the same package alone (nemesis install / Package Store)
+#   ev6kr.usbap-<v>.zip                        NEMESIS package ev6kr.usbap: the USB Wi-Fi hotspot with our
+#                                              own dongle drivers (no usbwifi.hotspot); needs the drivers
+#                                              built first (driver/build.sh), NEMESIS 1.17+
 #   wireless-carplay-kr-<v>.zip                the signed HMG-API mod (HMGAPI/updates on a stick, or adb)
 #   wireless-carplay-kr-<v>-nemesis*.zip       the mod as NEMESIS package hmgapi.wireless-carplay-kr
-#   ev6kr-wireless-carplay-<v>-mod<mv>-nemesis.zip  one USB stick with both NEMESIS packages (Package Store list)
-#   usb-hotspot-kr-<v>.zip, -nemesis*.zip      the standalone USB Wi-Fi hotspot mod (no usbwifi.hotspot);
-#                                              needs the driver built first (driver/build.sh)
-#   ev6kr-wireless-carplay-standalone-<v>-nemesis.zip   one USB stick: the hotspot mod + the CarPlay mod
-#   ev6kr-preflight-usb.zip, ev6kr-trylog-usb.zip       the preflight and trylog sticks (unzip to a stick's root)
+#   ev6kr-wireless-carplay-usbap<v>-mod<mv>-usb.zip   the USB installer stick (unzip to a stick's root):
+#                                              usbwifi.hotspot and ev6kr.usbap.sync off, ev6kr.usbap and
+#                                              the mod's NEMESIS package in
+#   ev6kr.usbap.sync-<v>-nemesis*.zip          the fallback: usbwifi.hotspot's sync package (stick, package)
+#   ev6kr-wireless-carplay-<v>-mod<mv>-nemesis.zip  the fallback stick: the sync package + the mod (list)
+#   ev6kr-preflight-usb.zip, ev6kr-trylog-usb.zip, ev6kr-carinfo-usb.zip   the other sticks
 #   release/                                   the files for a GitHub release, with SHA256SUMS.txt
 #
-#   tools/build.sh [apsync|mod|bundle|sticks|all|release|hotspot|standalone]    (default all: the usbwifi.hotspot set)
+#   tools/build.sh [usbap|mod|install|apsync|bundle|sticks|all|release]   (default all)
 #   tools/build.sh keygen                      make the mod signing key (once; keep it, outside the repo)
 #
 # Needs: a JDK (javac, java), the Android SDK (a platforms/android-*/android.jar, build-tools d8),
-# python3, zip, and HMG-API's source next to this folder (HMGAPI_DIR, default ../HMG-API) for
-# its runtime classes, signing and NEMESIS wrapper. HMG-API is only read, never written.
+# python3, zip, rsvg-convert (the hotspot's icon), and HMG-API's source for its runtime classes, signing and NEMESIS wrapper: the
+# release HMGAPI_TAG (default v1.1.0) taken with git archive from the clone next to this folder
+# (HMGAPI_REPO, default ../HMG-API) into build/hmgapi-<tag>, so the clone's checkout doesn't
+# matter; or a source tree given as HMGAPI_DIR. HMG-API is only read, never written.
 #   ANDROID_HOME  SDK (default: $HOME/Android, else Homebrew's android-commandlinetools)
 #   MOD_KEY       mod signing key (default ~/hmg-private/keys/ev6kr-mods.key)
 set -e
 cd "$(dirname "$0")/.."
 ROOT=$PWD
-HMG=${HMGAPI_DIR:-$ROOT/../HMG-API}
+HMGAPI_TAG=${HMGAPI_TAG:-v1.1.0}
+if [ -n "$HMGAPI_DIR" ]; then
+    HMG=$HMGAPI_DIR
+else
+    HMG=$ROOT/build/hmgapi-$HMGAPI_TAG
+    if [ ! -f "$HMG/core/runtime/java/hmgapi/engine/Signing.java" ]; then
+        REPO=${HMGAPI_REPO:-$ROOT/../HMG-API}
+        git -C "$REPO" rev-parse -q --verify "refs/tags/$HMGAPI_TAG" >/dev/null \
+            || { echo "no tag $HMGAPI_TAG in the HMG-API clone at $REPO (git -C $REPO fetch --tags, or set HMGAPI_DIR)"; exit 1; }
+        rm -rf "$HMG.tmp" && mkdir -p "$HMG.tmp"
+        git -C "$REPO" archive "$HMGAPI_TAG" | tar -x -C "$HMG.tmp"
+        rm -rf "$HMG" && mv "$HMG.tmp" "$HMG"
+        echo "HMG-API $HMGAPI_TAG taken from $REPO into $HMG"
+    fi
+fi
 [ -f "$HMG/core/runtime/java/hmgapi/engine/Signing.java" ] || { echo "no HMG-API source at $HMG (set HMGAPI_DIR)"; exit 1; }
 HMG=$(cd "$HMG" && pwd)
 for s in "${ANDROID_HOME:-}" "$HOME/Android" /opt/homebrew/share/android-commandlinetools; do
@@ -151,16 +169,18 @@ sticks() {
     done
 }
 
-# release: the files for a GitHub release in dist/release/. The install stick also goes in under a
-# name without versions (ev6kr-wireless-carplay-nemesis.zip) for a fixed "latest" download link.
+# release: the files for a GitHub release in dist/release/. The installer stick also goes in under a
+# name without versions (ev6kr-wireless-carplay-usb.zip) for a fixed "latest" download link.
 release() {
+    V=$(cat hotspot/VERSION)
     AV=$(sed -n 's/^package-version=//p' apsync/NEMESIS.data)
     MV=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' mod/mod.json)
     MID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' mod/mod.json)
     R=$DIST/release
     rm -rf "$R" && mkdir -p "$R"
+    cp "$DIST/ev6kr-wireless-carplay-usbap$V-mod$MV-usb.zip" "$DIST/ev6kr.usbap-$V.zip" "$R/"
+    cp "$DIST/ev6kr-wireless-carplay-usbap$V-mod$MV-usb.zip" "$R/ev6kr-wireless-carplay-usb.zip"
     cp "$DIST/ev6kr-wireless-carplay-$AV-mod$MV-nemesis.zip" "$R/"
-    cp "$DIST/ev6kr-wireless-carplay-$AV-mod$MV-nemesis.zip" "$R/ev6kr-wireless-carplay-nemesis.zip"
     cp "$DIST/ev6kr.usbap.sync-$AV-nemesis.zip" "$DIST/$MID-$MV-nemesis.zip" "$R/"
     cp "$DIST/ev6kr-preflight-usb.zip" "$DIST/ev6kr-trylog-usb.zip" "$DIST/ev6kr-carinfo-usb.zip" "$R/"
     (cd "$R" && shasum -a 256 *.zip > SHA256SUMS.txt)
@@ -168,70 +188,88 @@ release() {
 }
 
 
-# hotspot: the usb-hotspot-kr HMG-API mod (standalone: its own driver, the stock hostapd and
-# dnsmasq). The driver comes from build/driver (driver/build.sh): tcc803x is needed, tcc897x
-# is taken when there.
-hotspot() {
-    [ -f "$MOD_KEY" ] || { echo "no mod signing key at $MOD_KEY: run tools/build.sh keygen first (or set MOD_KEY)"; exit 1; }
+# usbap: the NEMESIS package ev6kr.usbap (hotspot/): its scripts, shared/rtwlan.sh, the softap.conf
+# reader, the CD-eject commands, and each driver in build/driver (driver/build.sh) with its module
+# parameters and USB driver name (driver/modules.txt). tcc803x is needed, tcc897x taken when there.
+usbap() {
+    command -v rsvg-convert >/dev/null || { echo "no rsvg-convert (brew install librsvg)"; exit 1; }
     DRV=$ROOT/build/driver
-    [ -f "$DRV/88x2bu_tcc803x.ko" ] && [ -f "$DRV/88x2bu_tcc803x.ids" ] && [ -f "$DRV/88x2bu_tcc803x.srcversion" ] \
-        || { echo "no driver in $DRV: run driver/build.sh <the car's kernel config> first"; exit 1; }
-    engine
-    ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' hotspot/mod.json)
-    V=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' hotspot/mod.json)
-    P=$B/hotspot/pkg/$ID
-    rm -rf "$B/hotspot" && mkdir -p "$B/hotspot/classes" "$P/bin" "$P/modules"
-    cp hotspot/mod.json "$P/"
-    cp -r hotspot/svc hotspot/scripts "$P/"
-    cp shared/rtwlan.sh "$P/scripts/"
-    $JAVAC -cp "$ANDROID_JAR" -d "$B/hotspot/classes" apsync/java/ev6kr/cpw/SoftApConf.java
-    "$D8" --release --min-api 19 --lib "$ANDROID_JAR" --output "$P/bin/softapconf.jar" $(find "$B/hotspot/classes" -name '*.class')
-    for pl in tcc803x tcc897x; do
-        [ -f "$DRV/88x2bu_$pl.ko" ] || continue
-        cp "$DRV/88x2bu_$pl.ko" "$DRV/88x2bu_$pl.ids" "$DRV/88x2bu_$pl.srcversion" "$P/modules/"
-    done
-    # GPL-2.0: what the driver is built from, and our changes to it
-    cp driver/patch-88x2bu.py "$P/modules/"
+    V=$(cat hotspot/VERSION)
+    S=$B/usbap/pkg
+    rm -rf "$B/usbap" && mkdir -p "$B/usbap/classes" "$S/bin" "$S/modules"
+    sed "s/@VERSION@/$V/g" hotspot/NEMESIS.data.in > "$S/NEMESIS.data"
+    cp -r hotspot/scripts hotspot/svc "$S/"
+    cp hotspot/bin/status.sh apsync/bin/sg-allow.bin apsync/bin/sg-eject.bin "$S/bin/"
+    cp shared/rtwlan.sh "$S/scripts/"
+    rsvg-convert -w 128 -h 128 hotspot/icon.svg -o "$S/icon.png"
+    $JAVAC -cp "$ANDROID_JAR" -d "$B/usbap/classes" apsync/java/ev6kr/cpw/SoftApConf.java
+    "$D8" --release --min-api 19 --lib "$ANDROID_JAR" --output "$S/bin/softapconf.jar" $(find "$B/usbap/classes" -name '*.class')
+    n=0
+    while read -r d u a; do
+        case $d in ''|'#'*) continue ;; esac
+        [ -f "$DRV/${d}_tcc803x.ko" ] || { echo "no $d driver for tcc803x in $DRV: run driver/build.sh <the car's kernel config> first"; exit 1; }
+        for pl in tcc803x tcc897x; do
+            [ -f "$DRV/${d}_$pl.ko" ] || continue
+            for x in ko ids srcversion; do
+                [ -s "$DRV/${d}_$pl.$x" ] || { echo "no $DRV/${d}_$pl.$x: run driver/build.sh again"; exit 1; }
+                cp "$DRV/${d}_$pl.$x" "$S/modules/"
+            done
+            printf '%s\n' "$a" > "$S/modules/${d}_$pl.args"
+            printf '%s\n' "$u" > "$S/modules/${d}_$pl.usb"
+            n=$((n + 1))
+        done
+        cp "driver/patch-$d.py" "$S/modules/"
+    done < driver/modules.txt
+    # GPL-2.0: what each driver is built from, and our changes to it
     {
-        echo "88x2bu_<platform>.ko: Realtek RTL8812BU/RTL8822BU USB Wi-Fi driver, GPL-2.0."
-        echo "Source: https://github.com/morrownr/88x2bu-20210702 at commit $(cat "$DRV/88x2bu_tcc803x.rev" 2>/dev/null || echo '(see driver/inside.sh)'),"
-        echo "with patch-88x2bu.py (this folder, GPL-2.0), built by driver/build.sh of ev6kr-wireless-carplay"
-        echo "for Linux 3.18.24-tcc (the head unit's own kernel config) with AOSP's arm-eabi-4.7."
-        for pl in tcc803x tcc897x; do [ -f "$DRV/88x2bu_$pl.info" ] && { echo; echo "[$pl]"; cat "$DRV/88x2bu_$pl.info"; }; done
-    } > "$P/modules/SOURCE.txt"
-    chmod 755 "$P"/svc/*.sh "$P"/scripts/*.sh
-    java -cp "$B/engine-host" hmgapi.engine.Signing sign "$P" "$MOD_KEY"
-    java -cp "$B/engine-host" hmgapi.engine.Signing verify "$P"
-    Z=$DIST/$ID-$V.zip
-    zipdir "$P" "$Z"
-    echo "$Z"
-    sh "$HMG/tools/mknemesismod.sh" "$Z" "$DIST"
+        echo "The dongle drivers in this folder are GPL-2.0 (Realtek's, from the repositories below), each"
+        echo "with our patch-<driver>.py (this folder, GPL-2.0), built by driver/build.sh of"
+        echo "ev6kr-wireless-carplay for Linux 3.18.24-tcc (the head unit's own kernel config) with AOSP's"
+        echo "arm-eabi-4.7. <driver>_<platform>.args: the module parameters the hotspot loads it with."
+        for f in "$S"/modules/*.ko; do
+            b=${f##*/}; b=${b%.ko}
+            echo
+            echo "[$b]"
+            case $b in
+                88x2bu_*) echo "RTL8812BU/RTL8822BU: https://github.com/morrownr/88x2bu-20210702" ;;
+                8851bu_*) echo "RTL8851BU/RTL8831BU: https://github.com/fofajardo/rtl8851bu" ;;
+            esac
+            echo "commit $(cat "$DRV/$b.rev" 2>/dev/null || echo '(see driver/inside.sh)')"
+            cat "$DRV/$b.info" 2>/dev/null
+        done
+    } > "$S/modules/SOURCE.txt"
+    chmod 755 "$S"/svc/*.sh "$S"/scripts/*.sh "$S"/bin/*.sh
+    # NEMESIS refuses a short-desc over 64 and a detailed-desc over 256 characters
+    python3 -I -c '
+import re, sys
+t = open(sys.argv[1]).read()
+for k, n in (("short-desc", 64), ("detailed-desc", 256)):
+    m = re.search(r"^%s=\"?(.*?)\"?$" % k, t, re.M)
+    if m and len(m.group(1)) > n:
+        sys.exit("%s is %d characters (max %d)" % (k, len(m.group(1)), n))
+if "@" in t:
+    sys.exit("NEMESIS.data still has a placeholder")
+' "$S/NEMESIS.data"
+    P=$DIST/ev6kr.usbap-$V.zip
+    zipdir "$S" "$P"
+    echo "$P ($n driver modules)"
 }
 
-# standalone: one USB stick with the hotspot mod and the CarPlay mod as NEMESIS packages
-# (Package Store list; install the hotspot first). No usbwifi.hotspot, no ev6kr.usbap.sync.
-standalone() {
-    HV=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' hotspot/mod.json)
-    HID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' hotspot/mod.json)
+# install_stick: the USB installer stick (usb/install): ev6kr.usbap and the mod's NEMESIS package in
+# packages/, named <id>-<version>.zip as the installer reads them
+install_stick() {
+    V=$(cat hotspot/VERSION)
     MV=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' mod/mod.json)
     MID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' mod/mod.json)
-    L=$B/standalone
+    [ -f "$DIST/ev6kr.usbap-$V.zip" ] || { echo "no $DIST/ev6kr.usbap-$V.zip: tools/build.sh usbap first"; exit 1; }
+    [ -f "$DIST/$MID-$MV-nemesis-package.zip" ] || { echo "no $DIST/$MID-$MV-nemesis-package.zip: tools/build.sh mod first"; exit 1; }
+    L=$B/install
     rm -rf "$L" && mkdir -p "$L/packages"
-    cp "$DIST/$HID-$HV-nemesis-package.zip" "$L/packages/hmgapi.$HID.zip"
-    cp "$DIST/$MID-$MV-nemesis-package.zip" "$L/packages/hmgapi.$MID.zip"
-    ini() { unzip -p "$1" NEMESIS.data | sed -n "s/^$2=//p" | head -1 | sed 's/^"\(.*\)"$/\1/'; }
-    {
-        printf '[nemesis]\nversion=1.1\ntype=list\n'
-        i=0
-        for p in "hmgapi.$HID.zip" "hmgapi.$MID.zip"; do
-            printf '\n[package.%s]\npath=packages/%s\nname=%s\nshort-desc=%s\npublished=2026-11-08\n' \
-                "$i" "$p" "$(ini "$L/packages/$p" name)" "$(ini "$L/packages/$p" short-desc)"
-            i=$((i + 1))
-        done
-    } > "$L/NEMESIS.data"
-    cp README.md "$L/README-ev6kr.md"
-    zipdir "$L" "$DIST/ev6kr-wireless-carplay-standalone-$HV-nemesis.zip"
-    echo "$DIST/ev6kr-wireless-carplay-standalone-$HV-nemesis.zip"
+    cp usb/install/NEMESIS.data usb/install/NEMESIS.sh usb/install/README-USB.txt "$L/"
+    cp "$DIST/ev6kr.usbap-$V.zip" "$L/packages/"
+    cp "$DIST/$MID-$MV-nemesis-package.zip" "$L/packages/hmgapi.$MID-$MV.zip"
+    zipdir "$L" "$DIST/ev6kr-wireless-carplay-usbap$V-mod$MV-usb.zip"
+    echo "$DIST/ev6kr-wireless-carplay-usbap$V-mod$MV-usb.zip"
 }
 
 case "${1:-all}" in
@@ -240,10 +278,9 @@ case "${1:-all}" in
     mod) mod ;;
     bundle) bundle ;;
     sticks) sticks ;;
-    all) apsync; mod; bundle; sticks ;;
-    release) apsync; mod; bundle; sticks; release ;;
-    hotspot) hotspot ;;
-    standalone) hotspot; mod; standalone ;;
-    standalone-bundle) standalone ;;   # only the stick, from the packages already in dist/
-    *) echo "usage: tools/build.sh [apsync|mod|bundle|sticks|all|release|hotspot|standalone|keygen]"; exit 2 ;;
+    usbap) usbap ;;
+    install) install_stick ;;   # only the stick, from the packages already in dist/
+    all) usbap; mod; install_stick; apsync; bundle; sticks ;;
+    release) usbap; mod; install_stick; apsync; bundle; sticks; release ;;
+    *) echo "usage: tools/build.sh [usbap|mod|install|apsync|bundle|sticks|all|release|keygen]"; exit 2 ;;
 esac

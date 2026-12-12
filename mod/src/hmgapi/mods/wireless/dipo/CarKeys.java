@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.os.SystemClock;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -49,6 +50,15 @@ import hmgapi.hook.MethodHook;
  * DipoActivity already in front DiPO's shortcut does nothing, so then DipoActivity gets
  * CarPlayMode 1 directly, as the call button does with 2.
  *
+ * CarPlay maps at the first connection (auto_maps, 0.3.1): the first wireless CarPlay session
+ * after the car is switched on opens CarPlay's map, the star key's way (openMaps). Armed when
+ * DiPO starts with the head unit, and again when a session ends at ACC off (the head unit can
+ * stay up through a short stop). It waits, up to AUTO_MAPS_WINDOW_MS, while DiPO's own
+ * shortcut would skip or the screen isn't the driver's to take: the start-up notice not yet
+ * confirmed (DiPO: stepofspec 50 or more and sys.boot.confirm_screen false), the rear or front
+ * camera on (DiPO asks ModeManager.isRearViewOn and PgsManager), the screen off. A session that
+ * ends before then leaves it armed for the next one; reconnects during the drive change nothing.
+ *
  * CarPlay music after a restart (audio_resume): at ACC off DiPO borrows the main audio
  * (borrow id ACC_OFF_DELAYD_MODE), and that change of owner saves "the last audio wasn't
  * CarPlay" (setCpAudioLastMode false, DipoService.C(false)). At the next connection DiPO then
@@ -74,6 +84,10 @@ final class CarKeys {
     static final int MOBIS_BT_CALL_STATUS = 10;
     /** MicomPowerConstants.AccStatus: the car going off */
     static final int ACC_DELAYMODE = 6, ACC_PRESYSTEMOFF = 7, ACC_OFF = 0xff;
+    /** auto_maps: first try after the session start, then every retry until the window ends */
+    static final long AUTO_MAPS_DELAY_MS = 3000, AUTO_MAPS_RETRY_MS = 1000, AUTO_MAPS_WINDOW_MS = 120000;
+    /** DiPO started this long after power-on is a restart of DiPO, not the car's start: not armed */
+    static final long AUTO_MAPS_BOOT_MS = 300000;
 
     static ClassLoader cl;
     static Context context;
@@ -89,8 +103,15 @@ final class CarKeys {
     private static volatile boolean sHfMissingLogged;
     private static Object sPower;
     private static Method sPowerStatus;
+    /** auto_maps: the setting, armed for the next wireless session, the current try's number */
+    private static boolean sAutoMaps;
+    private static volatile boolean sMapsArmed;
+    private static volatile int sMapsGen;
+    private static Object sModes, sPgs;
+    private static Method sRearView, sScreenOn, sFrontView, sDrivingRearView;
+    private static boolean sScreenStateMissingLogged;
 
-    static void start(ClassLoader loader, Context c, boolean callKey, boolean siriKey, boolean audioResume) {
+    static void start(ClassLoader loader, Context c, boolean callKey, boolean siriKey, boolean audioResume, boolean autoMaps) {
         cl = loader;
         context = c;
         Class<?> svc;
@@ -104,6 +125,13 @@ final class CarKeys {
         if (siriKey) siriKey(svc);
         if (audioResume) audioResume(svc);
         mapsShortcut(c);
+        sAutoMaps = autoMaps;
+        if (autoMaps) {
+            long up = SystemClock.elapsedRealtime();
+            sMapsArmed = up < AUTO_MAPS_BOOT_MS;
+            Dipo.log("keys: CarPlay maps at the first wireless connection " + (sMapsArmed ? "after this start"
+                    : "after the next ACC off (DiPO started " + up / 1000 + " s after power-on: a DiPO restart)"));
+        }
     }
 
     // ---- star key: CarPlay maps
@@ -114,27 +142,138 @@ final class CarKeys {
                 @Override
                 public void onReceive(Context ctx, Intent in) {
                     if (!Dipo.mod.enabled()) return;   // the mod turned off: nothing
-                    if (dipoInFront(c)) {
-                        // DiPO's shortcut does nothing while DipoActivity is in front (2026-11-12):
-                        // DipoActivity itself takes the mode, as for the call button
-                        Intent i = new Intent();
-                        i.setClassName(c.getPackageName(), DIPO_ACTIVITY);
-                        i.putExtra("CarPlayMode", CARPLAY_MODE_MAPS);
-                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                        c.startActivity(i);
-                        Dipo.log("keys: star key: CarPlay maps (CarPlay on screen)");
-                        return;
-                    }
-                    Intent i = new Intent(DIPO_SHORTCUT);
-                    i.setPackage(c.getPackageName());
-                    i.putExtra("CarPlayMode", CARPLAY_MODE_MAPS);
-                    c.sendBroadcast(i);
-                    Dipo.log("keys: star key: CarPlay maps");
+                    openMaps(c, "star key");
                 }
             }, new IntentFilter(ACTION_MAPS));
         } catch (Throwable t) {
             Dipo.error("keys: star key CarPlay maps receiver", t);
         }
+    }
+
+    /** CarPlay's map screen: DiPO's own star key shortcut with CarPlayMode 1 */
+    static void openMaps(Context c, String why) {
+        if (dipoInFront(c)) {
+            // DiPO's shortcut does nothing while DipoActivity is in front (2026-11-12):
+            // DipoActivity itself takes the mode, as for the call button
+            Intent i = new Intent();
+            i.setClassName(c.getPackageName(), DIPO_ACTIVITY);
+            i.putExtra("CarPlayMode", CARPLAY_MODE_MAPS);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity(i);
+            Dipo.log("keys: " + why + ": CarPlay maps (CarPlay on screen)");
+            return;
+        }
+        Intent i = new Intent(DIPO_SHORTCUT);
+        i.setPackage(c.getPackageName());
+        i.putExtra("CarPlayMode", CARPLAY_MODE_MAPS);
+        c.sendBroadcast(i);
+        Dipo.log("keys: " + why + ": CarPlay maps");
+    }
+
+    // ---- CarPlay maps at the first wireless connection after the car is switched on
+
+    /** Bridge: a CarPlay session started */
+    static void onSessionStarted(boolean wireless) {
+        if (!sAutoMaps || !wireless || !sMapsArmed) return;
+        final int gen = ++sMapsGen;
+        final long until = SystemClock.elapsedRealtime() + AUTO_MAPS_WINDOW_MS;
+        Bridge.handler().postDelayed(new Runnable() {
+            private String mWaiting;
+
+            @Override
+            public void run() {
+                try {
+                    if (gen != sMapsGen || !sMapsArmed || !Dipo.mod.enabled()) return;
+                    if (!Bridge.sCpWireless) {
+                        Dipo.log("keys: CarPlay ended before its maps opened: the next connection opens them");
+                        return;
+                    }
+                    if (carGoingOff()) {
+                        Dipo.log("keys: CarPlay connected with the car off: the next connection opens its maps");
+                        return;
+                    }
+                    String wait = mapsWait();
+                    if (wait != null) {
+                        if (SystemClock.elapsedRealtime() >= until) {
+                            sMapsArmed = false;
+                            Dipo.log("keys: CarPlay maps at the first connection not opened (" + wait + " for " + AUTO_MAPS_WINDOW_MS / 1000 + " s)");
+                            return;
+                        }
+                        if (!wait.equals(mWaiting)) Dipo.log("keys: CarPlay maps at the first connection waits: " + wait);
+                        mWaiting = wait;
+                        Bridge.handler().postDelayed(this, AUTO_MAPS_RETRY_MS);
+                        return;
+                    }
+                    sMapsArmed = false;
+                    openMaps(context, "first connection after the car was switched on");
+                } catch (Throwable t) {
+                    sMapsArmed = false;
+                    Dipo.error("keys: CarPlay maps at the first connection", t);
+                }
+            }
+        }, AUTO_MAPS_DELAY_MS);
+    }
+
+    /** Bridge: a CarPlay session ended. At ACC off the next connection is the car's next start. */
+    static void onSessionEnded() {
+        if (!sAutoMaps) return;
+        sMapsGen++;   // a try still waiting stops
+        if (!sMapsArmed && carGoingOff()) {
+            sMapsArmed = true;
+            Dipo.log("keys: CarPlay ended at ACC off: the next connection opens CarPlay maps");
+        }
+    }
+
+    /** why the maps can't be opened now, or null */
+    static String mapsWait() {
+        // DiPO's shortcut skips while the start-up notice isn't confirmed (its i/e.hP() and ix())
+        if (intProp("ro.product.opt.stepofspec") >= 50 && !boolProp("sys.boot.confirm_screen")) return "start-up notice on screen";
+        screenState();
+        if (call(sModes, sRearView, false)) return "rear camera on";
+        if (call(sPgs, sFrontView, false) || call(sPgs, sDrivingRearView, false)) return "camera view on";
+        if (!call(sModes, sScreenOn, true)) return "screen off";
+        return null;
+    }
+
+    private static synchronized void screenState() {
+        if (sModes != null || sScreenStateMissingLogged) return;
+        try {
+            Class<?> m = Class.forName("com.hkmc.mode.ModeManager");
+            sModes = m.getConstructor(Context.class).newInstance(context);
+            sRearView = m.getMethod("isRearViewOn");
+            sScreenOn = m.getMethod("isScreenOn");
+            Class<?> p = Class.forName("com.hkmc.pgs.PgsManager");
+            sPgs = p.getConstructor(Context.class).newInstance(context);
+            sFrontView = p.getMethod("isFrontViewOn");
+            sDrivingRearView = p.getMethod("isDrivingRearViewOn");
+        } catch (Throwable t) {
+            sScreenStateMissingLogged = true;
+            Dipo.error("keys: camera and screen state (CarPlay maps at the first connection checks only the start-up notice)", t);
+        }
+    }
+
+    /** a state method's answer; the fallback when it isn't there or fails */
+    private static boolean call(Object o, Method m, boolean fallback) {
+        if (o == null || m == null) return fallback;
+        try {
+            return (Boolean) m.invoke(o);
+        } catch (Throwable t) {
+            return fallback;
+        }
+    }
+
+    private static int intProp(String key) {
+        try {
+            return Integer.parseInt(Bridge.prop(key, "0").trim());
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    /** SystemProperties.getBoolean's reading of a value */
+    private static boolean boolProp(String key) {
+        String v = Bridge.prop(key, "").trim();
+        return v.equals("1") || v.equals("y") || v.equals("yes") || v.equals("on") || v.equals("true");
     }
 
     // ---- call button

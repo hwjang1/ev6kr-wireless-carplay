@@ -1,0 +1,25 @@
+[nemesis]
+version=1.2
+id=ev6kr.usbap
+name=USB Wi-Fi Hotspot (EV6 KR)
+type=service,application
+package-version=@VERSION@
+short-desc="Wireless CarPlay's hotspot on a USB Wi-Fi dongle (EV6 KR)"
+detailed-desc="The hotspot wireless CarPlay joins on a Korean EV6 without a Wi-Fi chip: a USB Wi-Fi dongle on the stock CarPlay SSID and password, our own drivers (RTL8851BU/8831BU, RTL8812BU; GPL-2.0, modules/SOURCE.txt), the stock hostapd and dnsmasq."
+os="CVEV.KOR.*"
+models="CV*"
+depends="!usbwifi.hotspot,!ev6kr.usbap.sync"
+preinstall=scripts/preinstall.sh
+favicon=icon.png
+
+[app.0]
+kind=sh
+path=bin/status.sh
+uid=root
+
+[service.0]
+name=usbap
+kind=sh
+path=svc/usbap.sh
+uid=root
+mode=restart
